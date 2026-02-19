@@ -1,17 +1,20 @@
 "use client";
 import { CartProductType, ProductPageDataType } from "@/lib/types";
-import { FC, ReactNode, useEffect, useState } from "react";
+import { FC, ReactNode, useEffect, useMemo, useState } from "react";
 import ProductSwiper from "./product-swiper";
-import { ProductVariantImage } from "@prisma/client";
 import ProductInfo from "./product-info/product-info";
-import ShipTo from "./product-info/shipping/ship-to";
-import ShippingDetails from "./product-info/shipping/shipping-details";
-import ReturnPrivacySecurityCard from "./product-info/returns-security-privacy-card";
-import { cn, isProductValidToAdd } from "@/lib/utils";
+import ShipTo from "./shipping/ship-to";
+import ShippingDetails from "./shipping/shipping-details";
+import ReturnPrivacySecurityCard from "./returns-security-privacy-card";
+import { cn, isProductValidToAdd, updateProductHistory } from "@/lib/utils";
 import QuantitySelector from "./quantity-selector";
-import { Button } from "../ui/button";
 import SocialShare from "../shared/social-share";
-
+import { ProductVariantImage } from "@prisma/client";
+import { useCartStore } from "@/cart-store/useCartStore";
+import toast from "react-hot-toast";
+import useFromStore from "@/hooks/useFromStore";
+import { setCookie } from "cookies-next";
+import { flyToCart } from "@/lib/flyToCart";
 
 interface Props {
   productData: ProductPageDataType;
@@ -19,26 +22,22 @@ interface Props {
   children: ReactNode;
 }
 
-const ProductPageContainer: FC<Props> = ({
-  productData,
-  sizeId,
-  children,
-}) => {
+const ProductPageContainer: FC<Props> = ({ productData, sizeId, children }) => {
+  // If there is no product data available, render nothing (null)
   if (!productData) return null;
-
   const { productId, variantId, variantSlug, images, shippingDetails, sizes } =
     productData;
-    if (typeof shippingDetails === "boolean") return null;
+  if (typeof shippingDetails === "boolean") return null;
 
-    // State for temporary product images
-    const [variantImages, setVariantImages] =
+  // State for temporary product images
+  const [variantImages, setVariantImages] =
     useState<ProductVariantImage[]>(images);
 
-   // useState hook to manage the active image being displayed, initialized to the first image in the array
+  // useState hook to manage the active image being displayed, initialized to the first image in the array
   const [activeImage, setActiveImage] = useState<ProductVariantImage | null>(
     images[0]
   );
-  
+
   // Initialize the default product data for the cart item
   const data: CartProductType = {
     productId: productData.productId,
@@ -81,17 +80,94 @@ const ProductPageContainer: FC<Props> = ({
     }));
   };
 
-   useEffect(() => {
+  useEffect(() => {
     const check = isProductValidToAdd(productToBeAddedToCart);
     setIsProductValid(check);
   }, [productToBeAddedToCart]);
 
+  // Get the store action to add items to cart
+  const addToCart = useCartStore((state) => state.addToCart);
 
-  
+  // Get the set Cart action to update items in cart
+  const setCart = useCartStore((state) => state.setCart);
+
+  const cartItems = useFromStore(useCartStore, (state) => state.cart);
+
+  // Keeping cart state updated
+  useEffect(() => {
+    const handleStorageChange = (event: StorageEvent) => {
+      // Check if the "cart" key was changed in localStorage
+      if (event.key === "cart") {
+        try {
+          const parsedValue = event.newValue
+            ? JSON.parse(event.newValue)
+            : null;
+
+          // Check if parsedValue and state are valid and then update the cart
+          if (
+            parsedValue &&
+            parsedValue.state &&
+            Array.isArray(parsedValue.state.cart)
+          ) {
+            setCart(parsedValue.state.cart);
+          }
+        } catch (error) {
+          console.error("Failed to parse updated cart data:", error);
+        }
+      }
+    };
+
+    // Attach the event listener
+    window.addEventListener("storage", handleStorageChange);
+
+    // Cleanup the event listener when the component unmounts
+    return () => {
+      window.removeEventListener("storage", handleStorageChange);
+    };
+  }, []);
+
+  // Add product to history
+  updateProductHistory(variantId);
+
+const handleAddToCart = () => {
+  if (maxQty <= 0) return;
+
+  // animation fly to cart
+  const image = document.getElementById(
+    "main-product-image"
+  ) as HTMLImageElement;
+
+  if (image) {
+    flyToCart(image);
+  }
+
+  // ajout réel au cart
+  addToCart(productToBeAddedToCart);
+
+  toast.success("Product added to cart successfully.");
+};
+
+  const maxQty = useMemo(() => {
+    const search_product = cartItems?.find(
+      (p) =>
+        p.productId === productId &&
+        p.variantId === variantId &&
+        p.sizeId === sizeId
+    );
+    return search_product
+      ? search_product.stock - search_product.quantity
+      : stock;
+  }, [cartItems, productId, variantId, sizeId, stock]);
+
+  // Set view cookie
+  setCookie(`viewedProduct_${productId}`, "true", {
+    maxAge: 3600,
+    path: "/",
+  });
+
   return (
     <div className="relative">
       <div className="w-full xl:flex xl:gap-4">
-        {/* Product images swiper */}
         <ProductSwiper
           images={variantImages.length > 0 ? variantImages : images}
           activeImage={activeImage || images[0]}
@@ -99,14 +175,14 @@ const ProductPageContainer: FC<Props> = ({
         />
         <div className="w-full mt-4 md:mt-0 flex flex-col gap-4 md:flex-row">
           {/* Product main info */}
-           <ProductInfo
+          <ProductInfo
             productData={productData}
             sizeId={sizeId}
             handleChange={handleChange}
             setVariantImages={setVariantImages}
             setActiveImage={setActiveImage}
           />
-           {/* Shipping details - buy actions buttons */}
+          {/* Shipping details - buy actions buttons */}
           <div className="w-[390px]">
             <div className="z-20">
               <div className="bg-white border rounded-md overflow-hidden overflow-y-auto p-4 pb-0">
@@ -129,7 +205,7 @@ const ProductPageContainer: FC<Props> = ({
                     />
                   </>
                 )}
-                 {/* Action buttons */}
+                {/* Action buttons */}
                 <div className="mt-5 bg-white bottom-0 pb-4 space-y-3 sticky">
                   {/* Qty selector */}
                   {sizeId && (
@@ -146,19 +222,47 @@ const ProductPageContainer: FC<Props> = ({
                     </div>
                   )}
                   {/* Action buttons */}
-                 <Button
-  variant="magenta"
+      <button
+  className="
+    group
+    relative w-full py-2.5 min-w-20 h-11
+    rounded-3xl leading-6 inline-block font-bold whitespace-nowrap
+    border border-fuchsia-500/40
+    cursor-pointer select-none
+    overflow-hidden
+
+    bg-gradient-to-r from-fuchsia-500 to-purple-600
+    text-white
+
+    transition-all duration-300 ease-out
+    hover:scale-[1.03]
+    active:scale-[0.97]
+  "
 >
   <span className="relative z-10">Buy now</span>
-</Button>
 
+  <span
+    className="
+      pointer-events-none
+      absolute inset-0
+      bg-gradient-to-r from-purple-600 to-fuchsia-500
+      opacity-0
+      transition-opacity duration-300
+      group-hover:opacity-100
+      z-0
+    "
+  />
+</button>
 
                   <button
                     disabled={!isProductValid}
                     className={cn(
                       "relative w-full py-2.5 min-w-20 bg-orange-border hover:bg-[#e4cdce] text-orange-hover h-11 rounded-3xl leading-6 inline-block font-bold whitespace-nowrap border border-orange-border cursor-pointer transition-all duration-300 ease-bezier-1 select-none",
-                      
+                      {
+                        "cursor-not-allowed": !isProductValid || maxQty <= 0,
+                      }
                     )}
+                    onClick={() => handleAddToCart()}
                   >
                     <span>Add to cart</span>
                   </button>
@@ -167,19 +271,15 @@ const ProductPageContainer: FC<Props> = ({
                     url={`/product/${productData.productSlug}/${productData.variantSlug}`}
                     quote={`${productData.name} · ${productData.variantName}`}
                   />
-        </div>
-        </div>
-        </div>
-        </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-
-      {/* ✅ ICI : affichage des separators et sections */}
       <div className="w-[calc(100%-390px)] mt-6 pb-16">{children}</div>
     </div>
   );
 };
 
 export default ProductPageContainer;
-
-

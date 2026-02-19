@@ -10,7 +10,7 @@ import { generateUniqueSlug} from "@/lib/utils";
 // Next Server
 import { currentUser } from "@clerk/nextjs/server";
 import { ProductVariant, ShippingFeeMethod, Size, Store } from "@prisma/client";
-import { FreeShippingWithCountriesType, ProductPageType, ProductShippingDetailsType, ProductWithVariantType, RatingStatisticsType, SortOrder, VariantImageType, VariantSimplified } from "@/lib/types";
+import { Country, FreeShippingWithCountriesType, ProductPageType, ProductShippingDetailsType, ProductWithVariantType, RatingStatisticsType, SortOrder, VariantImageType, VariantSimplified } from "@/lib/types";
 
 // Cookies
 import { getCookie } from "cookies-next";
@@ -60,51 +60,41 @@ export interface UpsertProductInput {
 //   - storeUrl: The URL of the store to which the product belongs.
 // Returns: Newly created or updated product with variant details.
 export const upsertProduct = async (
-    product: UpsertProductInput, 
-    storeUrl: string
+  product: UpsertProductInput, 
+  storeUrl: string
 ) => {
-try {
-    // Retrieve current user
+  try {
     const user = await currentUser();
-
-    // Check if user is authenticated
     if (!user) throw new Error("Unauthenticated.");
-
-    // Ensure user has seller privileges
     if (user.privateMetadata.role !== "SELLER")
-      throw new Error(
-        "Unauthorized Access: Seller Privileges Required for Entry."
-      );
-
-    // Ensure product data is provided
+      throw new Error("Unauthorized Access: Seller Privileges Required for Entry.");
     if (!product) throw new Error("Please provide product data.");
 
-    // Find the store by URL
     const store = await db.store.findUnique({
       where: { url: storeUrl, userId: user.id },
     });
     if (!store) throw new Error("Store not found.");
 
-    // Check if the product already exists
-    const existingProduct = await db.product.findUnique({
-      where: { id: product.productId },
-    });
+    const existingProduct = await db.product.findUnique({ where: { id: product.productId } });
+    const existingVariant = await db.productVariant.findUnique({ where: { id: product.variantId } });
 
-    // Check if the variant already exists
-    const existingVariant = await db.productVariant.findUnique({
-      where: { id: product.variantId },
-    });
+    // On ajoute automatiquement createdAt et updatedAt
+    const productWithTimestamps: ProductWithVariantType = {
+      ...product,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
 
     if (existingProduct) {
       if (existingVariant) {
-        // Update existing variant and product
+        // TODO: mettre à jour le produit et la variante
       } else {
-        // Create new variant
-        await handleCreateVariant(product);
+        // Créer la variante
+        await handleCreateVariant(productWithTimestamps);
       }
     } else {
-      // Create new product and variant
-      await handleProductCreate(product, store.id);
+      // Créer produit + variante
+      await handleProductCreate(productWithTimestamps, store.id);
     }
   } catch (error) {
     console.log(error);
@@ -112,8 +102,9 @@ try {
   }
 };
 
+
 const handleProductCreate = async (
-  product: UpsertProductInput,
+  product: ProductWithVariantType,
   storeId: string
 ) => {
   // Generate unique slugs for product and variant
@@ -194,6 +185,8 @@ const handleProductCreate = async (
               value: spec.value,
             })),
           },
+          createdAt: product.createdAt,
+          updatedAt: product.updatedAt,
         },
       ],
     },
@@ -213,13 +206,15 @@ const handleProductCreate = async (
           },
         }
       : undefined,
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
   };
 
   const new_product = await db.product.create({ data: productData });
   return new_product;
 };
 
-const handleCreateVariant = async (product: UpsertProductInput) => {
+const handleCreateVariant = async (product: ProductWithVariantType) => {
   const variantSlug = await generateUniqueSlug(
     slugify(product.variantName, {
       replacement: "-",
@@ -265,6 +260,8 @@ const handleCreateVariant = async (product: UpsertProductInput) => {
         value: spec.value,
       })),
     },
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
   };
 
   const new_variant = await db.productVariant.create({ data: variantData });
@@ -374,7 +371,6 @@ export const getProductMainInfo = async (productId: string) => {
   };
 };
 
-
 // Function: getAllStoreProducts
 // Description: Retrieves all products from a specific store based on the store URL.
 // Access Level: Public
@@ -397,7 +393,7 @@ export const getAllStoreProducts = async (storeUrl: string) => {
       offerTag: true,
       variants: {
         include: {
-          images: true,
+          images: { orderBy: { order: "asc" } },
           colors: true,
           sizes: true,
         },
@@ -557,12 +553,26 @@ export const getProducts = async (
     });
   }
 
-  
+  // Define the sort order
+  let orderBy: Record<string, SortOrder> = {};
+  switch (sortBy) {
+    case "most-popular":
+      orderBy = { views: "desc" };
+      break;
+    case "new-arrivals":
+      orderBy = { createdAt: "desc" };
+      break;
+    case "top-rated":
+      orderBy = { rating: "desc" };
+      break;
+    default:
+      orderBy = { views: "desc" };
+  }
 
   // Get all filtered, sorted products
   const products = await db.product.findMany({
     where: wherClause,
-   
+    orderBy,
     take: limit, // Limit to page size
     skip: skip, // Skip the products of previous pages
     include: {
@@ -639,6 +649,7 @@ export const getProducts = async (
       name: product.name,
       rating: product.rating,
       sales: product.sales,
+      numReviews: product.numReviews,
       variants,
       variantImages,
     };
@@ -665,7 +676,6 @@ export const getProducts = async (
   };
 };
 
-
 // Function: getProductPageData
 // Description: Retrieves details of a specific product variant from the database.
 // Access Level: Public
@@ -674,22 +684,19 @@ export const getProducts = async (
 //   - variantId: The slug of the variant to be retrieved.
 // Returns: Details of the requested product variant.
 export const getProductPageData = async (
-  productSlug: string, 
+  productSlug: string,
   variantSlug: string
-)  => {
-   
- // Get current user
+) => {
+  // Get current user
   const user = await currentUser();
 
-  // Retrieve product variant details from database
+  // Retrieve product variant details from the database
   const product = await retrieveProductDetails(productSlug, variantSlug);
   if (!product) return;
 
- // Retrieve user country
+  // Retrieve user country
   const userCountry = getUserCountry();
 
-  // Check if user is following store
-  
   // Calculate and retrieve the shipping details
   const productShippingDetails = await getShippingDetails(
     product.shippingFeeMethod,
@@ -698,28 +705,35 @@ export const getProductPageData = async (
     product.freeShipping
   );
 
-    // Fetch store followers count
+  // Fetch store followers count
   const storeFollwersCount = await getStoreFollowersCount(product.storeId);
-    
-   // Check if user is following store
+
+  // Check if user is following store
   const isUserFollowingStore = await checkIfUserFollowingStore(
     product.storeId,
     user?.id
   );
 
-   // Reviews stats
+  // Handle product views
+  await incrementProductViews(product.id);
+
+  // Reviews stats
   const ratingStatistics = await getRatingStatistics(product.id);
 
-  return formatProductResponse(product, productShippingDetails, storeFollwersCount, isUserFollowingStore, ratingStatistics);
-
- 
+  return formatProductResponse(
+    product,
+    productShippingDetails,
+    storeFollwersCount,
+    isUserFollowingStore,
+    ratingStatistics
+  );
 };
 
-// Helper function
+// Helper functions
 export const retrieveProductDetails = async (
   productSlug: string,
-  variantSlug: string,
-)  => {
+  variantSlug: string
+) => {
   const product = await db.product.findUnique({
     where: {
       slug: productSlug,
@@ -731,18 +745,18 @@ export const retrieveProductDetails = async (
       store: true,
       specs: true,
       questions: true,
-      reviews:  {
+      reviews: {
         include: {
           images: true,
           user: true,
         },
-        take: 2,
+        take: 4,
       },
       freeShipping: {
         include: {
           eligibaleCountries: true,
         },
-         },
+      },
       variants: {
         where: {
           slug: variantSlug,
@@ -756,9 +770,10 @@ export const retrieveProductDetails = async (
       },
     },
   });
-  if(!product) return null;
 
-  
+  console.log(product);
+
+  if (!product) return null;
   // Get variants info
   const variantsInfo = await db.productVariant.findMany({
     where: {
@@ -790,7 +805,7 @@ export const retrieveProductDetails = async (
 
 const getUserCountry = () => {
   const userCountryCookie = getCookie("userCountry", { cookies }) || "";
-  const defaultCountry = { name: "Benin", code: "BJ" };
+  const defaultCountry = { name: "United States", code: "US" };
 
   try {
     const parsedCountry = JSON.parse(userCountryCookie);
@@ -808,17 +823,21 @@ const getUserCountry = () => {
   }
 };
 
-
-const formatProductResponse = (product: ProductPageType, shippingDetails:ProductShippingDetailsType, storeFollwersCount: number,  isUserFollowingStore: boolean,ratingStatistics: RatingStatisticsType) => {
+const formatProductResponse = (
+  product: ProductPageType,
+  shippingDetails: ProductShippingDetailsType,
+  storeFollwersCount: number,
+  isUserFollowingStore: boolean,
+  ratingStatistics: RatingStatisticsType
+) => {
   if (!product) return;
   const variant = product.variants[0];
-  const { store, category, subCategory, offerTag,  questions, reviews } =
+  const { store, category, subCategory, offerTag, questions, reviews } =
     product;
   const { images, colors, sizes } = variant;
 
-
   return {
-     productId: product.id,
+    productId: product.id,
     variantId: variant.id,
     productSlug: product.slug,
     variantSlug: variant.slug,
@@ -844,7 +863,7 @@ const formatProductResponse = (product: ProductPageType, shippingDetails:Product
       followersCount: storeFollwersCount,
       isUserFollowingStore,
     },
-      colors,
+    colors,
     sizes,
     specs: {
       product: product.specs,
@@ -855,7 +874,7 @@ const formatProductResponse = (product: ProductPageType, shippingDetails:Product
     reviews,
     reviewsStatistics: ratingStatistics,
     shippingDetails,
-    relatedProducts:[],
+    relatedProducts: [],
     variantInfo: product.variantsInfo,
   };
 };
@@ -902,7 +921,8 @@ const checkIfUserFollowingStore = async (
 
   return isUserFollowingStore;
 };
- export const getRatingStatistics = async (productId: string) => {
+
+export const getRatingStatistics = async (productId: string) => {
   const ratingStats = await db.review.groupBy({
     by: ["rating"],
     where: { productId },
@@ -1010,7 +1030,6 @@ export const getShippingDetails = async (
         shippingDetails.isFreeShipping = true;
       }
     }
-    
     shippingDetails = {
       shippingFeeMethod,
       shippingService: shippingService,
@@ -1050,7 +1069,6 @@ export const getShippingDetails = async (
   }
   return false;
 };
-
 
 // Function: getProductFilteredReviews
 // Description: Retrieves filtered and sorted reviews for a product from the database, based on rating, presence of images, and sorting options.
@@ -1113,4 +1131,257 @@ export const getProductFilteredReviews = async (
   });
 
   return reviews;
+};
+
+export const getDeliveryDetailsForStoreByCountry = async (
+  storeId: string,
+  countryId: string
+) => {
+  // Get shipping rate
+  const shippingRate = await db.shippingRate.findFirst({
+    where: {
+      countryId,
+      storeId,
+    },
+  });
+
+  let storeDetails;
+  if (!shippingRate) {
+    storeDetails = await db.store.findUnique({
+      where: {
+        id: storeId,
+      },
+      select: {
+        defaultShippingService: true,
+        defaultDeliveryTimeMin: true,
+        defaultDeliveryTimeMax: true,
+      },
+    });
+  }
+
+  const shippingService = shippingRate
+    ? shippingRate.shippingService
+    : storeDetails?.defaultShippingService;
+
+  const deliveryTimeMin = shippingRate
+    ? shippingRate.deliveryTimeMin
+    : storeDetails?.defaultDeliveryTimeMin;
+
+  const deliveryTimeMax = shippingRate
+    ? shippingRate.deliveryTimeMax
+    : storeDetails?.defaultDeliveryTimeMax;
+
+  return {
+    shippingService,
+    deliveryTimeMin,
+    deliveryTimeMax,
+  };
+};
+
+// Function: getProductShippingFee
+// Description: Retrieves and calculates shipping fee based on user country and product.
+// Access Level: Public
+// Parameters:
+//   - shippingFeeMethod: The shipping fee method of the product.
+//   - userCountry: The parsed user country object from cookies.
+//   - store :  store details.
+//   - freeShipping.
+//   - weight.
+//   - quantity.
+// Returns: Calculated total shipping fee for product.
+export const getProductShippingFee = async (
+  shippingFeeMethod: string,
+  userCountry: Country,
+  store: Store,
+  freeShipping: FreeShippingWithCountriesType | null,
+  weight: number,
+  quantity: number
+) => {
+  // Fetch country information based on userCountry.name and userCountry.code
+  const country = await db.country.findUnique({
+    where: {
+      name: userCountry.name,
+      code: userCountry.code,
+    },
+  });
+
+  if (country) {
+    // Check if the user qualifies for free shipping
+    if (freeShipping) {
+      const free_shipping_countries = freeShipping.eligibaleCountries;
+      const isEligableForFreeShipping = free_shipping_countries.some(
+        (c) => c.countryId === country.name
+      );
+      if (isEligableForFreeShipping) {
+        return 0; // Free shipping
+      }
+    }
+
+    // Fetch shipping rate from the database for the given store and country
+    const shippingRate = await db.shippingRate.findFirst({
+      where: {
+        countryId: country.id,
+        storeId: store.id,
+      },
+    });
+
+    // Destructure the shippingRate with defaults
+    const {
+      shippingFeePerItem = store.defaultShippingFeePerItem,
+      shippingFeeForAdditionalItem = store.defaultShippingFeeForAdditionalItem,
+      shippingFeePerKg = store.defaultShippingFeePerKg,
+      shippingFeeFixed = store.defaultShippingFeeFixed,
+    } = shippingRate || {};
+
+    // Calculate the additional quantity (excluding the first item)
+    const additionalItemsQty = quantity - 1;
+
+    // Log values for debugging (remove in production)
+    /*
+    console.log("Shipping fee details:");
+    console.log("Per Item Fee:", shippingFeePerItem);
+    console.log("Additional Item Fee:", shippingFeeForAdditionalItem);
+    console.log("Per Kg Fee:", shippingFeePerKg);
+    */
+
+    // Define fee calculation methods in a map (using functions)
+    const feeCalculators: Record<string, () => number> = {
+      ITEM: () =>
+        shippingFeePerItem + shippingFeeForAdditionalItem * additionalItemsQty,
+      WEIGHT: () => shippingFeePerKg * weight * quantity,
+      FIXED: () => shippingFeeFixed,
+    };
+
+    // Check if the fee calculation method exists and calculate the fee
+    const calculateFee = feeCalculators[shippingFeeMethod];
+    if (calculateFee) {
+      return calculateFee(); // Execute the corresponding calculation
+    }
+
+    // If no valid shipping method is found, return 0
+    return 0;
+  }
+
+  // Return 0 if the country is not found
+  return 0;
+};
+
+/**
+ * Retrieves product details based on an array of product ids.
+ *
+ * @param ids - An array of product ids to fetch details for.
+ * @returns A promise that resolves to an array of product objects.
+ *          If a id doesn't exist in the database, it will be skipped.
+ * @throws An error if the database query fails.
+ */
+export const getProductsByIds = async (
+  ids: string[],
+  page: number = 1,
+  pageSize: number = 10
+): Promise<{ products: any; totalPages: number }> => {
+  // Check if ids array is empty
+  if (!ids || ids.length === 0) {
+    throw new Error("Ids are undefined");
+  }
+
+  // Default values for page and pageSize
+  const currentPage = page;
+  const limit = pageSize;
+  const skip = (currentPage - 1) * limit;
+
+  try {
+    // Query the database for products with the specified ids
+    const variants = await db.productVariant.findMany({
+      where: {
+        id: {
+          in: ids, // Filter products whose idds are in the provided array
+        },
+      },
+      select: {
+        id: true,
+        variantName: true,
+        slug: true,
+        images: {
+          select: {
+            url: true,
+          },
+        },
+        sizes: true,
+        product: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            rating: true,
+            sales: true,
+          },
+        },
+      },
+      take: limit,
+      skip: skip,
+    });
+
+    const new_products = variants.map((variant) => ({
+      id: variant.product.id,
+      slug: variant.product.slug,
+      name: variant.product.name,
+      rating: variant.product.rating,
+      sales: variant.product.sales,
+      variants: [
+        {
+          variantId: variant.id,
+          variantName: variant.variantName,
+          variantSlug: variant.slug,
+          images: variant.images,
+          sizes: variant.sizes,
+        },
+      ],
+      variantImages: [],
+    }));
+
+    // Return products sorted in the order of ids provided
+    const ordered_products = ids
+      .map((id) =>
+        new_products.find((product) => product.variants[0].variantId === id)
+      )
+      .filter(Boolean); // Filter out undefined values
+
+    const allProducts = await db.productVariant.count({
+      where: {
+        id: {
+          in: ids,
+        },
+      },
+    });
+
+    const totalPages = Math.ceil(allProducts / pageSize);
+
+    return {
+      products: ordered_products,
+      totalPages,
+    };
+  } catch (error) {
+    console.error("Error retrieving products by ids:", error);
+    throw new Error("Failed to fetch products. Please try again.");
+  }
+};
+
+const incrementProductViews = async (productId: string) => {
+  const isProductAlreadyViewed = getCookie(`viewedProduct_${productId}`, {
+    cookies,
+  });
+  console.log("isProductAlreadyViewed", isProductAlreadyViewed);
+
+  if (!isProductAlreadyViewed) {
+    await db.product.update({
+      where: {
+        id: productId,
+      },
+      data: {
+        views: {
+          increment: 1,
+        },
+      },
+    });
+  }
 };

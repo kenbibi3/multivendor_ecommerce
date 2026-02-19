@@ -78,7 +78,7 @@ const ImageUploadStore: FC<ImageUploadProps> = ({
           </div>
         ))}
       </div>
-      <CldUploadWidget onSuccess={onUpload} uploadPreset="ufb48euh">
+      <CldUploadWidget onSuccess={onUpload} uploadPreset="lbc7asmx">
         {({ open }) => {
           const onClick = () => {
             open();

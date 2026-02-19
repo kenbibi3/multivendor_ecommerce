@@ -44,11 +44,11 @@ export default function ProductCardImageSwiper({
         {images.map((img) => (
           <SwiperSlide>
             <Image
-  src={img.url}
-  alt=""
-  width={400}
-  height={400}
-  className="block w-full h-full object-cover"
+    src={img.url}
+    alt=""
+    width={400}
+    height={400}
+    className="w-full h-full object-contain bg-white"
 />
 
           </SwiperSlide>

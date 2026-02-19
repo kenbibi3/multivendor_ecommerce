@@ -379,6 +379,120 @@ export const ShippingRateFormSchema = z.object({
 });
 
 
+export const ShippingAddressSchema = z.object({
+  countryId: z
+    .string({
+      required_error: "Country is mandatory.",
+      invalid_type_error: "Country must be a valid string.",
+    })
+    .uuid(),
+  firstName: z
+    .string({
+      required_error: "First name is mandatory.",
+      invalid_type_error: "First name must be a valid string.",
+    })
+    .min(2, { message: "First name should be at least 2 characters long." })
+    .max(50, { message: "First name cannot exceed 50 characters." })
+    .regex(/^[a-zA-Z]+$/, {
+      message: "No special characters are allowed in name.",
+    }),
+
+  lastName: z
+    .string({
+      required_error: "Last name is mandatory.",
+      invalid_type_error: "Last name must be a valid string.",
+    })
+    .min(2, { message: "Last name should be at least 2 characters long." })
+    .max(50, { message: "Last name cannot exceed 50 characters." })
+    .regex(/^[a-zA-Z]+$/, {
+      message: "No special characters are allowed in name.",
+    }),
+  phone: z
+    .string({
+      required_error: "Phone number is mandatory.",
+      invalid_type_error: "Phone number must be a string",
+    })
+    .regex(/^\+?\d+$/, { message: "Invalid phone number format." }),
+
+  address1: z
+    .string({
+      required_error: "Address line 1 is mandatory.",
+      invalid_type_error: "Address line 1 must be a valid string.",
+    })
+    .min(5, { message: "Address line 1 should be at least 5 characters long." })
+    .max(100, { message: "Address line 1 cannot exceed 100 characters." }),
+
+  address2: z
+    .string({
+      invalid_type_error: "Address line 2 must be a valid string.",
+    })
+    .max(100, { message: "Address line 2 cannot exceed 100 characters." })
+    .optional(),
+
+  state: z
+    .string({
+      required_error: "State is mandatory.",
+      invalid_type_error: "State must be a valid string.",
+    })
+    .min(2, { message: "State should be at least 2 characters long." })
+    .max(50, { message: "State cannot exceed 50 characters." }),
+
+  city: z
+    .string({
+      required_error: "City is mandatory.",
+      invalid_type_error: "City must be a valid string.",
+    })
+    .min(2, { message: "City should be at least 2 characters long." })
+    .max(50, { message: "City cannot exceed 50 characters." }),
+
+  zip_code: z
+    .string({
+      required_error: "Zip code is mandatory.",
+      invalid_type_error: "Zip code must be a valid string.",
+    })
+    .min(2, { message: "Zip code should be at least 2 characters long." })
+    .max(10, { message: "Zip code cannot exceed 10 characters." }),
+
+  default: z.boolean().default(false),
+});
+
+export const CouponFormSchema = z.object({
+  code: z
+    .string({
+      required_error: "Coupon code is required.",
+      invalid_type_error: "Coupon code must be a string.",
+    })
+    .min(2, { message: "Coupon code must be at least 2 characters long." })
+    .max(50, { message: "Coupon code cannot exceed 50 characters." })
+    .regex(/^[a-zA-Z0-9]+$/, {
+      message: "Only letters and numbers are allowed in the coupon code.",
+    }),
+  startDate: z.string({
+    required_error: "Start date is required.",
+    invalid_type_error: "Start date must be a valid date.",
+  }),
+  endDate: z.string({
+    required_error: "End date is required.",
+    invalid_type_error: "End date must be a valid date.",
+  }),
+  discount: z
+    .number({
+      required_error: "Discount is required.",
+      invalid_type_error: "Discount must be a number.",
+    })
+    .min(1, { message: "Discount must be at least 1." })
+    .max(99, { message: "Discount cannot exceed 99." }),
+});
+
+export const ApplyCouponFormSchema = z.object({
+  coupon: z
+    .string({
+      required_error: "Coupon is required",
+      invalid_type_error: "Coupon must be a string",
+    })
+    .min(2, "Coupon must be atleast 2 characters."),
+});
+
 // Add review schema
 export const AddReviewSchema = z.object({
   variantName: z.string().min(1, "Variant is required."),
@@ -396,4 +510,58 @@ export const AddReviewSchema = z.object({
     .array()
     .max(3, "You can upload up to 3 images for the review."),
   color: z.string({ required_error: "Color is required." }),
+});
+
+export const StoreShippingSchema = z.object({
+  returnPolicy: z
+    .string({
+      required_error: "Return policy is required",
+      invalid_type_error: "Return policy must be a string",
+    })
+    .default("Return in 30 days."),
+  defaultShippingService: z
+    .string({
+      required_error: "Default shipping service is required",
+      invalid_type_error: "Default shipping service must be a string",
+    })
+    .default("International Delivery"),
+  defaultShippingFeePerItem: z
+    .number({
+      required_error: "Default shipping fee per item is required",
+      invalid_type_error: "Default shipping fee per item must be a number",
+    })
+    .default(0),
+  defaultShippingFeeForAdditionalItem: z
+    .number({
+      required_error: "Default shipping fee for additional items is required",
+      invalid_type_error:
+        "Default shipping fee for additional items must be a number",
+    })
+    .default(0),
+  defaultShippingFeePerKg: z
+    .number({
+      required_error: "Default shipping fee per kilogram is required",
+      invalid_type_error: "Default shipping fee per kilogram must be a number",
+    })
+    .default(0),
+  defaultShippingFeeFixed: z
+    .number({
+      required_error: "Default fixed shipping fee is required",
+      invalid_type_error: "Default fixed shipping fee must be a number",
+    })
+    .default(0),
+  defaultDeliveryTimeMin: z
+    .number({
+      required_error: "Minimum delivery time is required",
+      invalid_type_error: "Minimum delivery time must be a number",
+    })
+    .int()
+    .default(7),
+  defaultDeliveryTimeMax: z
+    .number({
+      required_error: "Maximum delivery time is required",
+      invalid_type_error: "Maximum delivery time must be a number",
+    })
+    .int()
+    .default(31),
 });

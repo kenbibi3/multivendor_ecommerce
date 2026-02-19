@@ -267,27 +267,30 @@ export default function ReviewDetails({
                 {errors.review && <p>{errors.review.message}</p>}
               </div>
               <div className="w-full flex justify-end">
-                <button
-            className="
-              flex items-center gap-1
-              rounded-full
-              px-4 py-2
-              text-sm font-semibold text-white
-              bg-gradient-to-r from-fuchsia-500 to-purple-600
-              transition-all
-              hover:scale-[1.04]
-              hover:shadow-[0_10px_30px_rgba(168,85,247,0.4)]
-              active:scale-[0.96]
-              w-36
-              h-12
-            "
-          >
-                  {isLoading ? (
-                    <PulseLoader size={5} color="#fff" />
-                  ) : (
-                    "Submit Review"
-                  )}
-                </button>
+               <button
+  className="
+    flex items-center justify-center
+    gap-1
+    rounded-3xl
+    px-6 py-2.5
+    text-base font-bold text-white
+    bg-gradient-to-r from-fuchsia-500 to-purple-600
+    transition-all
+    hover:scale-[1.03]
+    hover:shadow-[0_10px_35px_rgba(168,85,247,0.45)]
+    active:scale-[0.97]
+    w-auto
+    min-w-[140px] 
+    whitespace-nowrap
+  "
+>
+  {isLoading ? (
+    <PulseLoader size={5} color="#fff" />
+  ) : (
+    "Submit Review"
+  )}
+</button>
+
               </div>
             </div>
           </form>

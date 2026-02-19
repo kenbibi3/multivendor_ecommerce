@@ -16,9 +16,15 @@ import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import ModalProvider from "@/providers/modal-provider";
 
 export const metadata: Metadata = {
-  title: "OxeMall",
-  description: "Welcome to OxeMall...",
-};
+  title: 'OxeMall - Multivendor E-commerce',
+  description: 'Plateforme e-commerce multivendor',
+  icons: {
+    icon: '/favicon.ico',
+    shortcut: '/favicon-16x16.png',
+    apple: '/apple-touch-icon.png',
+  },
+  manifest: '/manifest.json',
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -27,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <body>
           <ThemeProvider
             attribute="class"
-            defaultTheme="light"
+            defaultTheme="system"
             enableSystem
             disableTransitionOnChange
           >

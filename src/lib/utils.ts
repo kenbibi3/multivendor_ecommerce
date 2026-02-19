@@ -1,17 +1,14 @@
-import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
-import ColorThief from "colorthief";
 import { PrismaClient } from "@prisma/client";
+import { type ClassValue, clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
 import { db } from "./db";
-import countries from "@/data/countries.json";
+import ColorThief from "colorthief";
 import { CartProductType, Country } from "./types";
-
-
-
-
+import countries from "@/data/countries.json";
+import { differenceInDays, differenceInHours } from "date-fns";
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+  return twMerge(clsx(inputs));
 }
 
 // Helper function to genarae a unique slug
@@ -38,7 +35,6 @@ export const generateUniqueSlug = async (
   }
   return slug;
 };
-
 
 // Helper function to grid grid classnames dependng on length
 export const getGridClassName = (length: number) => {
@@ -88,8 +84,8 @@ export const getDominantColors = (imgUrl: string): Promise<string[]> => {
 // the helper function to get the user country
 // Define the default country
 const DEFAULT_COUNTRY: Country = {
-  name: "Benin",
-  code: "BJ",
+  name: "United States",
+  code: "US",
   city: "",
   region: "",
 };
@@ -118,7 +114,6 @@ export async function getUserCountry(): Promise<Country> {
   }
   return userCountry;
 }
-
 
 /**
  * Function: getShippingDatesRange
@@ -151,7 +146,6 @@ export const getShippingDatesRange = (
     maxDate: maxDate.toDateString(),
   };
 };
-
 
 // Function to validate the product data before adding it to the cart
 export const isProductValidToAdd = (product: CartProductType): boolean => {
@@ -205,7 +199,6 @@ export const isProductValidToAdd = (product: CartProductType): boolean => {
   return true; // Product is valid
 };
 
-
 // Function to censor names
 type CensorReturn = {
   firstName: string;
@@ -234,3 +227,66 @@ export function censorName(firstName: string, lastName: string): CensorReturn {
     fullName: censoredFullName,
   };
 }
+
+export const getTimeUntil = (
+  targetDate: string
+): { days: number; hours: number } => {
+  // Convert the date string to a Date object
+  const target = new Date(targetDate);
+  const now = new Date();
+
+  // Ensure the target date is in the future
+  if (target <= now) return { days: 0, hours: 0 };
+
+  // Calculate days and hours left
+  const totalDays = differenceInDays(target, now);
+  const totalHours = differenceInHours(target, now) % 24;
+
+  return { days: totalDays, hours: totalHours };
+};
+
+export const downloadBlobAsFile = (blob: Blob, filename: string) => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+
+export const printPDF = (blob: Blob) => {
+  const pdfUrl = URL.createObjectURL(blob);
+  const printWindow = window.open(pdfUrl, "_blank");
+  if (printWindow) {
+    printWindow.addEventListener("load", () => {
+      printWindow.focus();
+      printWindow.print();
+    });
+  }
+};
+
+// Handle product history in localStorage
+export const updateProductHistory = (variantId: string) => {
+  // Fetch existing product history from localStorage
+  let productHistory: string[] = [];
+  const historyString = localStorage.getItem("productHistory");
+
+  if (historyString) {
+    try {
+      productHistory = JSON.parse(historyString);
+    } catch (error) {
+      productHistory = [];
+    }
+  }
+
+  // Update the history: Remove the product if it exists, and add it to the front
+  productHistory = productHistory.filter((id) => id !== variantId);
+  productHistory.unshift(variantId);
+
+  // Check storage limit (manage max number of products)
+  const MAX_PRODUCTS = 100;
+  if (productHistory.length > MAX_PRODUCTS) {
+    productHistory.pop(); // Remove the oldest product
+  }
+  // Save updated history to localStorage
+  localStorage.setItem("productHistory", JSON.stringify(productHistory));
+};
